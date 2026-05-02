@@ -1,0 +1,11 @@
+[package]
+name = "kwarden"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "kwarden"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.28.3", features = ["extension-module"] }

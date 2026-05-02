@@ -1,0 +1,24 @@
+[project]
+name = "kwarden"
+version = "0.1.0"
+description = "A fast Rust-backed checker for Python signature and docstring consistency"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "GiMattia" }]
+license = { text = "BSD-3-Clause" }
+
+[build-system]
+requires = ["maturin>=1,<2"]
+build-backend = "maturin"
+
+[tool.maturin]
+bindings = "pyo3"
+module-name = "kwarden._kwarden"
+python-source = "python"
+features = ["pyo3/extension-module"]
+
+[dependency-groups]
+dev = [
+    "maturin>=1.13.1",
+    "twine>=6.2.0",
+]
