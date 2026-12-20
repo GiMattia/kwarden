@@ -1,24 +1,158 @@
+[build-system]
+requires = ["flit_core>=3.11,<5"]
+build-backend = "flit_core.buildapi"
+
 [project]
 name = "kwarden"
-version = "0.1.0"
-description = "A fast Rust-backed checker for Python signature and docstring consistency"
+dynamic = ["version"]
+description = "Warn about the **kwargs that no function in a call chain reads"
 readme = "README.md"
-requires-python = ">=3.10"
-authors = [{ name = "GiMattia" }]
-license = { text = "BSD-3-Clause" }
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Giancarlo Mattia", email = "mattia@mpia.de" }]
+keywords = ["kwargs", "keyword arguments", "decorator", "typo", "warnings"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
+]
+# kwarden must stay free of runtime dependencies
+dependencies = []
 
-[build-system]
-requires = ["maturin>=1,<2"]
-build-backend = "maturin"
-
-[tool.maturin]
-bindings = "pyo3"
-module-name = "kwarden._kwarden"
-python-source = "python"
-features = ["pyo3/extension-module"]
+[project.urls]
+Repository = "https://github.com/GiMattia/kwarden"
+Issues = "https://github.com/GiMattia/kwarden/issues"
 
 [dependency-groups]
 dev = [
-    "maturin>=1.13.1",
-    "twine>=6.2.0",
+    "numpydoc>=1.11.0",
+    "pydoclint>=0.12.0",
+    "pyrefly>=1.5.3",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-xdist>=3.9.0",
+    "ruff>=0.17.8",
+    "sphinx>=9.0.4",
+    "twine>=7.0.0",
+    "ty>=1.5.0",
 ]
+
+[tool.pytest]
+strict = true
+testpaths = ["tests"]
+addopts = ["--cov", "--numprocesses=auto", "--import-mode=importlib", "-ra"]
+filterwarnings = ["error"]
+empty_parameter_set_mark = "fail_at_collect"
+
+[tool.coverage.run]
+branch = true
+source_pkgs = ["kwarden"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+
+[tool.pyright]
+pythonVersion = "3.11"
+pythonPlatform = "All"
+typeCheckingMode = "strict"
+deprecateTypingAliases = true
+enableTypeIgnoreComments = false
+reportCallInDefaultInitializer = "error"
+reportImplicitOverride = "error"
+reportImplicitStringConcatenation = "error"
+reportImportCycles = "error"
+reportMissingModuleSource = "error"
+reportMissingSuperCall = "error"
+reportPropertyTypeMismatch = "error"
+reportUninitializedInstanceVariable = "error"
+reportUnnecessaryTypeIgnoreComment = "error"
+reportUnreachable = "error"
+reportUnusedCallResult = "error"
+
+[tool.pyrefly]
+python-version = "3.11"
+python-platform = "all"
+preset = "all"
+min-severity = "hint"
+treat-all-caps-as-final = true
+enabled-ignores = ["pyrefly"]
+
+[tool.pyrefly.errors]
+inactive-code = false
+
+[tool.ty.environment]
+python-version = "3.11"
+python-platform = "all"
+
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.analysis]
+respect-type-ignore-comments = false
+return-type-inference = "always"
+strict-equality-semantics = true
+strict-generic-narrowing = true
+
+[tool.ruff]
+line-length = 80
+preview = true
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = ["missing-trailing-comma"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["assert"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.flake8-builtins]
+strict-checking = true
+
+[tool.ruff.lint.flake8-type-checking]
+strict = true
+
+[tool.pydoclint]
+style = "numpy"
+arg-type-hints-in-signature = true
+arg-type-hints-in-docstring = true
+check-arg-order = true
+skip-checking-short-docstrings = false
+skip-checking-raises = false
+skip-checking-private-functions = false
+allow-init-docstring = false
+require-return-section-when-returning-nothing = true
+check-return-types = true
+require-yield-section-when-yielding-nothing = true
+check-yield-types = true
+ignore-underscore-only-args = false
+ignore-private-args = false
+ignore-special-dunder-args = false
+check-class-attributes = true
+ignore-private-class-attributes = false
+ignore-underscore-only-class-attributes = false
+ignore-special-dunder-class-attributes = false
+should-document-star-arguments = true
+omit-stars-when-documenting-varargs = false
+should-declare-assert-error-if-assert-statement-exists = true
+check-style-mismatch = true
+check-arg-defaults = true
+include-stub-files = true
+exclude = ''
+
+[tool.numpydoc_validation]
+checks = ["all"]
+exclude_files = ['^tests/']
