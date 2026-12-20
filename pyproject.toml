@@ -1,5 +1,5 @@
 [build-system]
-requires = ["flit_core>=3.11,<5"]
+requires = ["flit_core>=3.12,<5"]
 build-backend = "flit_core.buildapi"
 
 [project]
@@ -124,6 +124,9 @@ strict-checking = true
 
 [tool.ruff.lint.flake8-type-checking]
 strict = true
+
+[tool.ruff.lint.isort]
+required-imports = ["from __future__ import annotations"]
 
 [tool.pydoclint]
 style = "numpy"

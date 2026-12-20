@@ -6,11 +6,16 @@ run on import and why only literal keys can be found: ``kwargs[name]`` has
 no key to read until the function runs.
 """
 
+from __future__ import annotations
+
 import ast
 import functools
 import inspect
 import textwrap
-from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 @functools.cache
