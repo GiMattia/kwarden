@@ -77,8 +77,9 @@ def track_kwargs(func: Callable[P, R]) -> Callable[P, R]:
         """Call the function, removing the keys it reads from the record.
 
         The first call of a chain starts the record from its own keywords
-        and, once the function returns, warns about the keys left. A call
-        inside a chain only removes the keys it reads.
+        and, once the function returns, issues an ``UnusedKwargWarning``
+        if some keys were left. A call inside a chain only removes the keys
+        it reads.
 
         Parameters
         ----------
@@ -91,11 +92,6 @@ def track_kwargs(func: Callable[P, R]) -> Callable[P, R]:
         -------
         R
             What the function returns.
-
-        Warns
-        -----
-        UnusedKwargWarning
-            From the first call of a chain, when some keys were not read.
 
         See Also
         --------

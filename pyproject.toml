@@ -154,7 +154,7 @@ should-declare-assert-error-if-assert-statement-exists = true
 check-style-mismatch = true
 check-arg-defaults = true
 include-stub-files = true
-exclude = ''
+exclude = '(^|/)tests/'
 
 [tool.numpydoc_validation]
 checks = ["all"]

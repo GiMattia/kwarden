@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import inspect
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeGuard
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -42,12 +42,45 @@ class UnusedKwargWarning(UserWarning):
     """
 
 
+def _in_package(frame: FrameType | None) -> TypeGuard[FrameType]:
+    """Tell whether a frame runs code of this package.
+
+    A frame belongs to the package when the name of its module is the
+    package's own or starts with it, as for every module of kwarden. No
+    frame, past the end of the stack, belongs to nothing.
+
+    Parameters
+    ----------
+    frame : FrameType | None
+        The frame to test, or None past the end of the stack.
+
+    Returns
+    -------
+    TypeGuard[FrameType]
+        True when the frame's module is the package or one of its modules.
+
+    See Also
+    --------
+    warn_unused : The function that walks the stack with it.
+
+    Examples
+    --------
+    >>> _in_package(None)
+    False
+    """
+    caller: object = None if frame is None else frame.f_globals.get("__name__")
+    return isinstance(caller, str) and (
+        caller == _PACKAGE or caller.startswith(f"{_PACKAGE}.")
+    )
+
+
 def warn_unused(keys: set[str], func: Callable[..., object]) -> None:
     """Warn about the keys that no function in a call read.
 
-    Walks up the stack from here while the frames belong to the package,
-    and hands their count to ``warnings.warn`` as the ``stacklevel``, so
-    the warning points at the line that made the call.
+    Always issues an ``UnusedKwargWarning`` naming the keys, the function
+    and its module. It walks up the stack from here while the frames belong
+    to the package, and hands their count to ``warnings.warn`` as the
+    ``stacklevel``, so the warning points at the line that made the call.
 
     Parameters
     ----------
@@ -55,11 +88,6 @@ def warn_unused(keys: set[str], func: Callable[..., object]) -> None:
         The keys that no function in the call read.
     func : Callable[..., object]
         The decorated function the call started from, named in the message.
-
-    Warns
-    -----
-    UnusedKwargWarning
-        Always, naming the keys, the function and its module.
 
     See Also
     --------
@@ -79,13 +107,7 @@ def warn_unused(keys: set[str], func: Callable[..., object]) -> None:
     level: int = 1
     frame: FrameType | None = inspect.currentframe()
 
-    while frame is not None:
-        caller: object = frame.f_globals.get("__name__")
-        if not (
-            isinstance(caller, str)
-            and (caller == _PACKAGE or caller.startswith(f"{_PACKAGE}."))
-        ):
-            break
+    while _in_package(frame):
         frame = frame.f_back
         level += 1
 
