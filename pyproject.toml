@@ -30,6 +30,7 @@ classifiers = [
 dependencies = []
 
 [project.urls]
+Documentation = "https://kwarden.readthedocs.io"
 Repository = "https://github.com/GiMattia/kwarden"
 Issues = "https://github.com/GiMattia/kwarden/issues"
 
@@ -38,6 +39,7 @@ dev = [
     "numpydoc>=1.11.0",
     "pre-commit>=4.7.0",
     "pre-commit-hooks>=6.0.0",
+    "pydata-sphinx-theme>=0.25.0",
     "pydoclint>=0.12.0",
     "pyrefly>=1.5.3",
     "pyright>=1.1.414",
@@ -52,9 +54,10 @@ dev = [
 
 [tool.pytest]
 strict = true
-testpaths = ["src", "tests"]
+testpaths = ["src", "tests", "docs/source"]
 addopts = [
     "--cov",
+    "--doctest-glob=*.rst",
     "--doctest-modules",
     "--import-mode=importlib",
     "--numprocesses=auto",
@@ -116,6 +119,7 @@ strict-generic-narrowing = true
 
 [tool.ruff]
 line-length = 80
+namespace-packages = ["docs/source"]
 preview = true
 
 [tool.ruff.lint]

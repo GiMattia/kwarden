@@ -32,14 +32,19 @@ class UnusedKwargWarning(UserWarning):
 
     See Also
     --------
-    warn_unused : The function that raises it.
+    track_kwargs : The decorator that issues it.
 
     Examples
     --------
     >>> import warnings
+    >>> from kwarden import track_kwargs
+    >>> @track_kwargs
+    ... def plot(**kwargs):
+    ...     return kwargs["color"]
     >>> with warnings.catch_warnings():
     ...     warnings.simplefilter("ignore", UnusedKwargWarning)
-    ...     warn_unused({"colour"}, print, UnusedKwargWarning, None)
+    ...     plot(color="red", colour="blue")
+    'red'
     """
 
 

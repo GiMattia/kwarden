@@ -9,6 +9,7 @@ through the public names only.
 from __future__ import annotations
 
 import linecache
+import pydoc
 from typing import TYPE_CHECKING, NoReturn
 
 import pytest
@@ -229,6 +230,22 @@ def test_the_arguments_reach_the_function() -> None:
 
     assert join("a", third="c") == "abc"
     assert join("a", second="x", third="c") == "axc"
+
+
+def test_help_shows_the_function_unchanged() -> None:
+    """Compare what ``help`` shows of a function before and after tracking.
+
+    It shows the name, the module, the signature and the docstring. A
+    failure means the documentation of a library shows the wrapper instead
+    of its functions.
+    """
+
+    def plot(color: str, **kwargs: object) -> None:
+        """Draw a line."""
+
+    tracked: Callable[..., object] = track_kwargs(plot)
+    assert pydoc.render_doc(tracked) == pydoc.render_doc(plot)
+    assert "Draw a line." in pydoc.render_doc(tracked)
 
 
 def test_a_chain_warns_once_from_the_outermost_call() -> None:

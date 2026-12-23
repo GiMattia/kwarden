@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 .venv/
 dist/
+docs/build/
 .pytest_cache/
 .ruff_cache/
 .coverage
