@@ -15,6 +15,8 @@ import pytest
 
 from kwarden import UnusedKwargWarning, track_kwargs
 
+from . import fakelib
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -367,3 +369,261 @@ def test_the_warning_names_the_users_line() -> None:
         assert plot(color="red", colour="blue") == "red"
     assert record[0].filename == __file__
     assert "colour=" in linecache.getline(__file__, record[0].lineno)
+
+
+def test_an_extra_key_is_not_reported() -> None:
+    """Name a key in ``extra_keys``, and pass it with a typo.
+
+    The source names neither, and only the typo is reported. A failure
+    means the option is ignored, or it silences every key.
+    """
+
+    @track_kwargs(extra_keys={"color"})
+    def plot(name: str, **kwargs: object) -> object:
+        return kwargs[name]
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert plot("color", color="red", colour="blue") == "red"
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'colour'}} in function plot of {__name__}"
+    )
+
+
+def test_empty_parentheses_work_like_the_bare_form() -> None:
+    """Decorate with ``@track_kwargs()``, and pass a typo.
+
+    A failure means the decorator called without options no longer tracks
+    the function as the bare one does.
+    """
+
+    @track_kwargs()
+    def plot(**kwargs: object) -> object:
+        return kwargs["color"]
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert plot(color="red", colour="blue") == "red"
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'colour'}} in function plot of {__name__}"
+    )
+
+
+def test_a_given_switch_reads_the_keys_of_its_function() -> None:
+    """Give a switch keyword with the keys of its function, and a typo.
+
+    The key ``legend`` reads and the name of its parameter count as read,
+    even with the switch set to None, and only the typo is reported. A
+    failure means one of the two is reported, the value of the switch
+    matters, or the switch silences every key.
+    """
+
+    def legend(size: int = 1, **kwargs: object) -> object:
+        return size, kwargs["frame"]
+
+    @track_kwargs(switch_keys={"legpos": legend})
+    def plot(**kwargs: object) -> object:
+        return kwargs["legpos"]
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert plot(legpos=None, size=2, frame="on", colour="blue") is None
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'colour'}} in function plot of {__name__}"
+    )
+
+
+def test_a_switch_that_is_not_given_reads_nothing() -> None:
+    """Pass the keys of a switched function without its keyword.
+
+    Nothing uses them, so each is reported. A failure means the keys of
+    ``legend`` count as read in every call.
+    """
+
+    def legend(size: int = 1, **kwargs: object) -> object:
+        return size, kwargs["frame"]
+
+    @track_kwargs(switch_keys={"legpos": legend})
+    def plot(**kwargs: object) -> object:
+        return kwargs.get("legpos")
+
+    with pytest.warns(UnusedKwargWarning, match="frame"):
+        assert plot(frame="on") is None
+    with pytest.warns(UnusedKwargWarning, match="size"):
+        assert plot(size=2) is None
+
+
+def test_a_switch_works_inside_a_chain() -> None:
+    """Give the switch keyword of an inner call, and pass a typo.
+
+    The keys of ``legend`` count as read for the whole chain. A failure
+    means only the outermost call looks at its switch keywords.
+    """
+
+    def legend(**kwargs: object) -> object:
+        return kwargs["frame"]
+
+    @track_kwargs(switch_keys={"legpos": legend})
+    def draw(**kwargs: object) -> object:
+        return kwargs["legpos"]
+
+    @track_kwargs
+    def plot(**kwargs: object) -> object:
+        return kwargs["color"], draw(**kwargs)
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert plot(color="red", legpos="top", frame="on", colour="blue") == (
+            "red",
+            "top",
+        )
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'colour'}} in function plot of {__name__}"
+    )
+
+
+def test_a_switched_function_is_never_called() -> None:
+    """Switch on a function that raises, and get every argument back.
+
+    Only the keys of ``legend`` matter to the decorator. A failure means
+    it is run, or the switch changes what ``plot`` receives.
+    """
+
+    def legend(size: int = 1) -> NoReturn:
+        raise ValueError(size)
+
+    @track_kwargs(switch_keys={"legpos": legend})
+    def plot(name: str, **kwargs: object) -> object:
+        return name, kwargs["legpos"], kwargs
+
+    assert plot("a", legpos="top", size=2) == (
+        "a",
+        "top",
+        {"legpos": "top", "size": 2},
+    )
+
+
+def test_the_tracked_keys_include_the_extra_keys() -> None:
+    """Track one function with ``extra_keys``, then without.
+
+    The first ``__tracked_keys__`` holds the scanned key and the extra one,
+    the second the scanned key alone. A failure means the attribute hides a
+    key that counts as read, or the extra key was written into the cache.
+    """
+
+    def plot(**kwargs: object) -> object:
+        return kwargs["marker"]
+
+    extended: Callable[..., object] = track_kwargs(extra_keys={"color"})(plot)
+    bare: Callable[..., object] = track_kwargs(plot)
+    extended_keys: object = vars(extended)["__tracked_keys__"]
+    bare_keys: object = vars(bare)["__tracked_keys__"]
+    assert extended_keys == frozenset({"marker", "color"})
+    assert bare_keys == frozenset({"marker"})
+
+
+def test_a_string_as_extra_keys_is_refused() -> None:
+    """Give a string as ``extra_keys``, and get a ``TypeError``.
+
+    A string is a sequence of letters and not a set of keys. A failure
+    means each letter counts as a key, and ``left`` itself does not.
+    """
+
+    def plot(**kwargs: object) -> object:
+        return kwargs["color"]
+
+    with pytest.raises(TypeError, match="unsupported operand"):
+        _: object = track_kwargs(extra_keys="left")(plot)  # pyright: ignore[reportArgumentType]  # pyrefly: ignore[no-matching-overload]  # ty: ignore[invalid-argument-type]
+
+
+def test_the_category_is_the_class_of_the_warning() -> None:
+    """Give a subclass of ``UnusedKwargWarning``, and pass a typo.
+
+    A failure means the subclass is ignored, and the users of a library
+    cannot filter its warnings alone.
+    """
+
+    class LibraryWarning(UnusedKwargWarning):
+        pass
+
+    @track_kwargs(category=LibraryWarning)
+    def plot(**kwargs: object) -> object:
+        return kwargs["color"]
+
+    with pytest.warns(LibraryWarning, match="colour"):
+        assert plot(color="red", colour="blue") == "red"
+
+
+def test_without_package_the_librarys_line_is_named() -> None:
+    """Call through a library without ``package``, and find its line named.
+
+    The library is never guessed, so its call is the first outside kwarden.
+    A failure means lines are skipped that nobody asked to skip.
+    """
+
+    @track_kwargs
+    def plot(**kwargs: object) -> object:
+        return kwargs["color"]
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert fakelib.call(plot, color="red", colour="blue") == "red"
+    assert record[0].filename == fakelib.__file__
+    assert "func(**kwargs)" in linecache.getline(
+        record[0].filename, record[0].lineno
+    )
+
+
+def test_with_package_the_users_line_is_named() -> None:
+    """Call through a library given as ``package``, and find this file named.
+
+    A failure means the warning points inside the library, at a line its
+    user did not write.
+    """
+
+    @track_kwargs(package=fakelib.__name__)
+    def plot(**kwargs: object) -> object:
+        return kwargs["color"]
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert fakelib.call(plot, color="red", colour="blue") == "red"
+    assert record[0].filename == __file__
+    assert "colour=" in linecache.getline(__file__, record[0].lineno)
+
+
+def test_a_package_with_a_similar_name_is_not_skipped() -> None:
+    """Give the start of the library's name as ``package``.
+
+    It names another package, so the library's line is the one named. A
+    failure means ``mylib`` also skips the lines of ``mylib2``.
+    """
+
+    @track_kwargs(package=fakelib.__name__.removesuffix("lib"))
+    def plot(**kwargs: object) -> object:
+        return kwargs["color"]
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert fakelib.call(plot, color="red", colour="blue") == "red"
+    assert record[0].filename == fakelib.__file__
+
+
+def test_one_decorator_tracks_many_functions() -> None:
+    """Keep the decorator that the options give, and use it twice.
+
+    The option holds for both functions, while each reads its own key. A
+    failure means the keys of one count for the other, or a library cannot
+    set its options once.
+    """
+    track: Callable[[Callable[..., object]], Callable[..., object]] = (
+        track_kwargs(extra_keys={"label"})
+    )
+
+    @track
+    def plot(**kwargs: object) -> object:
+        return kwargs["color"]
+
+    @track
+    def scatter(**kwargs: object) -> object:
+        return kwargs["marker"]
+
+    assert plot(color="red", label="a") == "red"
+    with pytest.warns(UnusedKwargWarning, match="color") as record:
+        assert scatter(marker="o", label="b", color="red") == "o"
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'color'}} in function scatter of {__name__}"
+    )
