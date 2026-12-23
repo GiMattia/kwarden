@@ -30,6 +30,7 @@ classifiers = [
 dependencies = []
 
 [project.urls]
+Documentation = "https://kwarden.readthedocs.io"
 Repository = "https://github.com/GiMattia/kwarden"
 Issues = "https://github.com/GiMattia/kwarden/issues"
 
