@@ -22,3 +22,7 @@ updates:
     groups:
       uv-patches:
         update-types: [patch]
+    ignore:
+      # The minimum in pyproject.toml is the oldest version that works
+      - dependency-name: flit-core
+        versions: ["<5"]
