@@ -240,9 +240,8 @@ def test_help_shows_the_function_unchanged() -> None:
     of its functions.
     """
 
-    def plot(color: str, **kwargs: object) -> object:
+    def plot(color: str, **kwargs: object) -> None:
         """Draw a line."""
-        return color, kwargs
 
     tracked: Callable[..., object] = track_kwargs(plot)
     assert pydoc.render_doc(tracked) == pydoc.render_doc(plot)
