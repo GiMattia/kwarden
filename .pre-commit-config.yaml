@@ -108,6 +108,14 @@ repos:
         language: unsupported
         pass_filenames: false
         stages: [manual]
+      - id: sphinx
+        name: sphinx
+        entry: >-
+          uv run --locked sphinx-build --quiet --fresh-env --fail-on-warning
+          docs/source docs/build
+        language: unsupported
+        pass_filenames: false
+        stages: [manual]
 
       # The commit goes through whatever the checks above say
       - id: report

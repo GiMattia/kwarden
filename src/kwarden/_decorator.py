@@ -99,8 +99,7 @@ def track_kwargs(
 
     See Also
     --------
-    find_kwargs_keys : How the keys a function reads are found.
-    warn_unused : How the keys no call read are reported.
+    UnusedKwargWarning : The warning about the keys no call read.
 
     Examples
     --------
