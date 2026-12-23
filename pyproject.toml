@@ -92,6 +92,7 @@ reportUnusedCallResult = "error"
 [tool.pyrefly]
 python-version = "3.11"
 python-platform = "all"
+search-path = ["."]
 preset = "all"
 min-severity = "hint"
 treat-all-caps-as-final = true

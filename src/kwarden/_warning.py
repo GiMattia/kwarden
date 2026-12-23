@@ -1,11 +1,12 @@
 # Copyright (c) 2026 Giancarlo Mattia
 """Raise the warning about unused keyword arguments at the user's line.
 
-The warning points at the first line outside kwarden, however many
-decorated functions the call went through, which a fixed ``stacklevel``
-cannot do. Frames are told apart by the name of their module, which works
-the same on every Python version and wherever kwarden lives, even when it
-is copied into another package.
+The warning points at the first line outside kwarden, and outside the
+library that uses it when its name is given, however many decorated
+functions the call went through, which a fixed ``stacklevel`` cannot do.
+Frames are told apart by the name of their module, which works the same
+on every Python version and wherever kwarden lives, even when it is
+copied into another package.
 """
 
 from __future__ import annotations
@@ -38,26 +39,30 @@ class UnusedKwargWarning(UserWarning):
     >>> import warnings
     >>> with warnings.catch_warnings():
     ...     warnings.simplefilter("ignore", UnusedKwargWarning)
-    ...     warn_unused({"colour"}, print)
+    ...     warn_unused({"colour"}, print, UnusedKwargWarning, None)
     """
 
 
-def _in_package(frame: FrameType | None) -> TypeGuard[FrameType]:
-    """Tell whether a frame runs code of this package.
+def _in_packages(
+    frame: FrameType | None, prefixes: tuple[str, ...]
+) -> TypeGuard[FrameType]:
+    """Tell whether a frame runs code of the packages to skip.
 
-    A frame belongs to the package when the name of its module is the
-    package's own or starts with it, as for every module of kwarden. No
-    frame, past the end of the stack, belongs to nothing.
+    A frame belongs to a package when the name of its module is the
+    package's own or starts with it and a dot. No frame, past the end of
+    the stack, belongs to nothing.
 
     Parameters
     ----------
     frame : FrameType | None
         The frame to test, or None past the end of the stack.
+    prefixes : tuple[str, ...]
+        The name of each package, followed by a dot.
 
     Returns
     -------
     TypeGuard[FrameType]
-        True when the frame's module is the package or one of its modules.
+        True when the frame's module is one of the packages or inside one.
 
     See Also
     --------
@@ -65,21 +70,25 @@ def _in_package(frame: FrameType | None) -> TypeGuard[FrameType]:
 
     Examples
     --------
-    >>> _in_package(None)
+    >>> _in_packages(None, ("kwarden.",))
     False
     """
     caller: object = None if frame is None else frame.f_globals.get("__name__")
-    return isinstance(caller, str) and (
-        caller == _PACKAGE or caller.startswith(f"{_PACKAGE}.")
-    )
+    # The dots keep the module mylib2 out of the package mylib
+    return isinstance(caller, str) and f"{caller}.".startswith(prefixes)
 
 
-def warn_unused(keys: set[str], func: Callable[..., object]) -> None:
+def warn_unused(
+    keys: set[str],
+    func: Callable[..., object],
+    category: type[UnusedKwargWarning],
+    package: str | None,
+) -> None:
     """Warn about the keys that no function in a call read.
 
-    Always issues an ``UnusedKwargWarning`` naming the keys, the function
-    and its module. It walks up the stack from here while the frames belong
-    to the package, and hands their count to ``warnings.warn`` as the
+    Always issues a warning naming the keys, the function and its module.
+    It walks up the stack from here while the frames belong to kwarden or
+    to ``package``, and hands their count to ``warnings.warn`` as the
     ``stacklevel``, so the warning points at the line that made the call.
 
     Parameters
@@ -88,31 +97,43 @@ def warn_unused(keys: set[str], func: Callable[..., object]) -> None:
         The keys that no function in the call read.
     func : Callable[..., object]
         The decorated function the call started from, named in the message.
+    category : type[UnusedKwargWarning]
+        The class of the warning.
+    package : str | None
+        The name of the library whose lines are skipped too, or None to
+        skip only those of kwarden.
 
     See Also
     --------
-    UnusedKwargWarning : The category of the warning.
+    UnusedKwargWarning : The class every category derives from.
 
     Examples
     --------
     >>> import warnings
+    >>> class MylibWarning(UnusedKwargWarning):
+    ...     pass
     >>> with warnings.catch_warnings(record=True) as caught:
     ...     warnings.simplefilter("always")
-    ...     warn_unused({"colour"}, print)
+    ...     warn_unused({"colour"}, print, MylibWarning, "mylib")
+    >>> print(caught[0].category.__name__)
+    MylibWarning
     >>> print(caught[0].message)
     Unused kwargs: {'colour'} in function print of builtins
     """
     name: str = str(getattr(func, "__name__", repr(func)))
     module: str = str(getattr(func, "__module__", "<unknown>"))
+    prefixes: tuple[str, ...] = (f"{_PACKAGE}.",)
+    if package is not None:
+        prefixes = (*prefixes, f"{package}.")
     level: int = 1
     frame: FrameType | None = inspect.currentframe()
 
-    while _in_package(frame):
+    while _in_packages(frame, prefixes):
         frame = frame.f_back
         level += 1
 
     warnings.warn(
         f"Unused kwargs: {keys} in function {name} of {module}",
-        UnusedKwargWarning,
+        category,
         stacklevel=level,
     )
