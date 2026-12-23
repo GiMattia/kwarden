@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  # The same hooks as at a commit, but here every one of them blocks
+  hooks:
+    name: hooks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+      - name: Formatting and file checks
+        run: uv run --locked pre-commit run --all-files --show-diff-on-failure
+        env:
+          SKIP: report
+      - name: Every other check
+        if: ${{ !cancelled() }}
+        run: uv run --locked pre-commit run --all-files --hook-stage manual
+
+  types:
+    name: types (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - name: pyright
+        run: uv run --locked pyright --pythonversion ${{ matrix.python }}
+      - name: pyrefly
+        if: ${{ !cancelled() }}
+        run: uv run --locked pyrefly check --python-version ${{ matrix.python }}
+      - name: ty
+        if: ${{ !cancelled() }}
+        run: uv run --locked ty check --python-version ${{ matrix.python }}
+
+  tests:
+    name: tests (${{ matrix.os }}, ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - name: pytest
+        run: uv run --locked pytest
+
+  # The only job the lock on master waits for
+  passed:
+    name: CI passed
+    needs: [hooks, types, tests]
+    # Without always(), a failure above skips this job, and GitHub accepts a skip
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every job above succeeded
+        if: >-
+          contains(needs.*.result, 'failure')
+          || contains(needs.*.result, 'cancelled')
+          || contains(needs.*.result, 'skipped')
+        run: exit 1
