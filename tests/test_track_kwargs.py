@@ -39,6 +39,74 @@ def test_only_the_unread_key_is_reported() -> None:
     )
 
 
+def test_get_pop_and_setdefault_are_read() -> None:
+    """Read keys with ``get``, ``pop`` and ``setdefault``, and pass a typo.
+
+    Each names its key in the first argument, with or without a default.
+    A failure means one of these forms went unseen, and its key is
+    reported as unused.
+    """
+
+    @track_kwargs
+    def plot(**kwargs: object) -> list[object]:
+        return [
+            kwargs.get("color"),
+            kwargs.get("marker", "o"),
+            kwargs.pop("label"),
+            kwargs.pop("alpha", None),
+            kwargs.setdefault("zorder", "1"),
+        ]
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert plot(
+            color="red",
+            marker="x",
+            label="a",
+            alpha="0.5",
+            zorder="2",
+            colour="blue",
+        ) == ["red", "x", "a", "0.5", "2"]
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'colour'}} in function plot of {__name__}"
+    )
+
+
+def test_a_membership_test_reads_the_key() -> None:
+    """Test for keys with ``in`` and ``not in``, and pass a typo.
+
+    Asking whether a key was given is a use of it. A failure means one of
+    the two forms went unseen, and its key is reported as unused.
+    """
+
+    @track_kwargs
+    def plot(**kwargs: object) -> tuple[bool, bool]:
+        return "color" in kwargs, "marker" not in kwargs
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert plot(color="red", marker="o", colour="blue") == (True, False)
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'colour'}} in function plot of {__name__}"
+    )
+
+
+def test_a_chained_membership_test_reads_the_key() -> None:
+    """Test for a key at the end of a chained comparison, and pass a typo.
+
+    Python compares each neighboring pair, so the key next to ``kwargs`` is
+    the one tested. A failure means only the start of the chain is read.
+    """
+
+    @track_kwargs
+    def plot(name: str, **kwargs: object) -> bool:
+        return name == "marker" in kwargs
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert plot("marker", marker="o", colour="blue")
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'colour'}} in function plot of {__name__}"
+    )
+
+
 @pytest.mark.xfail(
     raises=UnusedKwargWarning,
     strict=True,
@@ -58,6 +126,25 @@ def test_a_computed_key_is_found() -> None:
     assert plot("color", color="red") == "red"
 
 
+@pytest.mark.xfail(
+    raises=UnusedKwargWarning,
+    strict=True,
+    reason="a function that reads all of kwargs at once is not seen yet",
+)
+def test_reading_all_of_kwargs_reads_every_key() -> None:
+    """Loop over ``kwargs.items()``, and get no warning.
+
+    The loop reads every key but names none, so the scan cannot see them
+    yet. A strict pass means it now can, and the mark must go.
+    """
+
+    @track_kwargs
+    def plot(**kwargs: object) -> list[str]:
+        return [f"{key}={value}" for key, value in kwargs.items()]
+
+    assert plot(color="red") == ["color=red"]
+
+
 def test_another_objects_kwargs_are_not_read() -> None:
     """Read a key from another object's ``kwargs``, and report the call's.
 
@@ -72,10 +159,45 @@ def test_another_objects_kwargs_are_not_read() -> None:
 
     @track_kwargs
     def plot(holder: Holder, **kwargs: object) -> object:
-        return holder.kwargs["color"], kwargs
+        return (
+            holder.kwargs["color"],
+            holder.kwargs.get("color"),
+            "color" in holder.kwargs,
+            kwargs,
+        )
 
     with pytest.warns(UnusedKwargWarning, match="color"):
-        assert plot(Holder(), color="blue") == ("red", {"color": "blue"})
+        assert plot(Holder(), color="blue") == (
+            "red",
+            "red",
+            True,
+            {"color": "blue"},
+        )
+
+
+def test_another_mapping_is_not_read() -> None:
+    """Read a key from another dictionary, and report the call's.
+
+    A failure means a key read from any dictionary hides an unread key of
+    the call.
+    """
+
+    @track_kwargs
+    def plot(options: dict[str, object], **kwargs: object) -> object:
+        return (
+            options["color"],
+            options.get("color"),
+            "color" in options,
+            kwargs,
+        )
+
+    with pytest.warns(UnusedKwargWarning, match="color"):
+        assert plot({"color": "red"}, color="blue") == (
+            "red",
+            "red",
+            True,
+            {"color": "blue"},
+        )
 
 
 def test_a_parameter_name_is_not_unused() -> None:
