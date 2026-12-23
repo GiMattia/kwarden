@@ -36,6 +36,8 @@ Issues = "https://github.com/GiMattia/kwarden/issues"
 [dependency-groups]
 dev = [
     "numpydoc>=1.11.0",
+    "pre-commit>=4.7.0",
+    "pre-commit-hooks>=6.0.0",
     "pydoclint>=0.12.0",
     "pyrefly>=1.5.3",
     "pyright>=1.1.414",
@@ -50,8 +52,14 @@ dev = [
 
 [tool.pytest]
 strict = true
-testpaths = ["tests"]
-addopts = ["--cov", "--numprocesses=auto", "--import-mode=importlib", "-ra"]
+testpaths = ["src", "tests"]
+addopts = [
+    "--cov",
+    "--doctest-modules",
+    "--import-mode=importlib",
+    "--numprocesses=auto",
+    "-ra",
+]
 filterwarnings = ["error"]
 empty_parameter_set_mark = "fail_at_collect"
 

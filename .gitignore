@@ -3,7 +3,9 @@ __pycache__/
 .venv/
 dist/
 .pytest_cache/
+.ruff_cache/
 .coverage
 .coverage.*
 htmlcov/
+report.txt
 ROADMAP.md

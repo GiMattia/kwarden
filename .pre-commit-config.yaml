@@ -1,0 +1,122 @@
+# Every tool runs from the venv, at the version in uv.lock
+default_stages: [pre-commit]
+
+repos:
+  - repo: local
+    hooks:
+      # An outdated uv.lock would make every other hook fail
+      - id: uv-lock
+        name: uv.lock is up to date
+        entry: uv lock --check
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+        fail_fast: true
+
+      # These run on the files being committed, and block the commit
+      - id: ruff-fix
+        name: ruff, automatic fixes
+        entry: uv run --locked ruff check --fix --exit-zero
+        language: unsupported
+        types: [python]
+      - id: ruff-format
+        name: ruff, formatting
+        entry: uv run --locked ruff format
+        language: unsupported
+        types: [python]
+      - id: trailing-whitespace
+        name: trailing whitespace
+        entry: >-
+          uv run --locked trailing-whitespace-fixer
+          --markdown-linebreak-ext=md
+        language: unsupported
+        types: [text]
+      - id: end-of-file
+        name: one newline at the end of the file
+        entry: uv run --locked end-of-file-fixer
+        language: unsupported
+        types: [text]
+      - id: line-endings
+        name: mixed line endings
+        entry: uv run --locked mixed-line-ending
+        language: unsupported
+        types: [text]
+      - id: toml
+        name: TOML syntax
+        entry: uv run --locked check-toml
+        language: unsupported
+        types: [toml]
+      - id: yaml
+        name: YAML syntax
+        entry: uv run --locked check-yaml
+        language: unsupported
+        types: [yaml]
+      - id: merge-conflict
+        name: merge conflict markers
+        entry: uv run --locked check-merge-conflict
+        language: unsupported
+        types: [text]
+      - id: case-conflict
+        name: file names that differ only by case
+        entry: uv run --locked check-case-conflict
+        language: unsupported
+      - id: large-files
+        name: large files
+        entry: uv run --locked check-added-large-files
+        language: unsupported
+
+      # These run on the whole repository, only when the last hook asks
+      - id: ruff
+        name: ruff
+        entry: uv run --locked ruff check
+        language: unsupported
+        pass_filenames: false
+        stages: [manual]
+      - id: pydoclint
+        name: pydoclint
+        entry: uv run --locked pydoclint src
+        language: unsupported
+        pass_filenames: false
+        stages: [manual]
+      - id: numpydoc
+        name: numpydoc
+        entry: uv run --locked numpydoc lint
+        language: unsupported
+        files: ^src/.*\.py$
+        stages: [manual]
+      - id: pyright
+        name: pyright
+        entry: uv run --locked pyright
+        language: unsupported
+        pass_filenames: false
+        stages: [manual]
+      - id: pyrefly
+        name: pyrefly
+        entry: uv run --locked pyrefly check
+        language: unsupported
+        pass_filenames: false
+        stages: [manual]
+      - id: ty
+        name: ty
+        entry: uv run --locked ty check
+        language: unsupported
+        pass_filenames: false
+        stages: [manual]
+      - id: pytest
+        name: pytest
+        entry: uv run --locked pytest
+        language: unsupported
+        pass_filenames: false
+        stages: [manual]
+
+      # The commit goes through whatever the checks above say
+      - id: report
+        name: report
+        entry: >-
+          uv run --locked bash -c
+          "pre-commit run --all-files --hook-stage manual 2>&1
+          | python scripts/report.py"
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+        verbose: true
