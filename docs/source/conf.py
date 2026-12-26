@@ -11,6 +11,7 @@ project_copyright: str = "2026 Giancarlo Mattia"
 release: str = kwarden.__version__
 
 extensions: list[str] = [
+    "myst_parser",
     "numpydoc",
     "sphinx.ext.autodoc",
     "sphinx.ext.intersphinx",

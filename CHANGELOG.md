@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.3.0 (not released yet)
+
+## 0.2.0 (2026-12-23)
+
+The first working version of kwarden (0.1.0 only reserved the name).
+
+- `@track_kwargs` warns about the `**kwargs` that no function in a call chain
+  reads
+- `extra_keys`: keys that always count as read
+- `switch_keys`: keys that count only when another keyword is given
+- `category` and `package`: your library's own warning, pointing at your
+  user's line
+- Tracked functions keep their signature, types and docstring
+- Python 3.11 to 3.15, no dependencies

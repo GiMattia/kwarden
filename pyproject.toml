@@ -33,14 +33,16 @@ dependencies = []
 Documentation = "https://kwarden.readthedocs.io"
 Repository = "https://github.com/GiMattia/kwarden"
 Issues = "https://github.com/GiMattia/kwarden/issues"
+Changelog = "https://github.com/GiMattia/kwarden/blob/master/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
+    "myst-parser>=5.2.1",
     "numpydoc>=1.11.0",
     "pre-commit>=4.7.0",
     "pre-commit-hooks>=6.0.0",
     "pydata-sphinx-theme>=0.25.0",
-    "pydoclint>=0.12.0",
+    "pydoclint>=0.12.1",
     "pyrefly>=1.5.3",
     "pyright>=1.1.414",
     "pytest>=9.2.0",

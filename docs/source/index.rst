@@ -11,6 +11,7 @@ kwarden
    guide
    api
    limits
+   changelog
 
 kwarden warns about the ``**kwargs`` that no function in a call chain
 reads, such as a typo:
