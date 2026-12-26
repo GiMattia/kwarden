@@ -110,16 +110,51 @@ def test_a_chained_membership_test_reads_the_key() -> None:
     )
 
 
-@pytest.mark.xfail(
-    raises=UnusedKwargWarning,
-    strict=True,
-    reason="a key read through a variable is not found yet",
-)
+def test_the_parameter_can_have_any_name() -> None:
+    """Collect the keywords in ``**options``, and pass a typo.
+
+    A failure means only a parameter called ``kwargs`` is looked for, or
+    another name silences every key.
+    """
+
+    @track_kwargs
+    def plot(**options: object) -> object:
+        return options["color"]
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert plot(color="red", colour="blue") == "red"
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'colour'}} in function plot of {__name__}"
+    )
+
+
+def test_a_dictionary_called_kwargs_is_read() -> None:
+    """Hand the keywords to a function as a plain dictionary.
+
+    The inner function has no ``**``, so its ``kwargs`` is found by name. A
+    failure means the keys it reads are reported as unused.
+    """
+
+    @track_kwargs
+    def draw(kwargs: dict[str, object]) -> object:
+        return kwargs["color"]
+
+    @track_kwargs
+    def plot(**kwargs: object) -> object:
+        return draw(kwargs)
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert plot(color="red", colour="blue") == "red"
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'colour'}} in function plot of {__name__}"
+    )
+
+
 def test_a_computed_key_is_found() -> None:
     """Read a key through a variable, and get no warning.
 
-    The scan parses the source and never runs it, so it cannot see the key
-    yet. A strict pass means it now can, and the mark must go.
+    The source does not name the key, so every key of the call counts as
+    read. A failure means correct code is reported.
     """
 
     @track_kwargs
@@ -129,16 +164,38 @@ def test_a_computed_key_is_found() -> None:
     assert plot("color", color="red") == "red"
 
 
-@pytest.mark.xfail(
-    raises=UnusedKwargWarning,
-    strict=True,
-    reason="a function that reads all of kwargs at once is not seen yet",
-)
+def test_get_with_a_computed_key_reads_every_key() -> None:
+    """Read a key through a variable with ``get``, and get no warning.
+
+    A failure means only ``kwargs[name]`` is seen, and not the methods that
+    read one key.
+    """
+
+    @track_kwargs
+    def plot(name: str, **kwargs: object) -> object:
+        return kwargs.get(name)
+
+    assert plot("color", color="red") == "red"
+
+
+def test_a_computed_membership_test_reads_every_key() -> None:
+    """Test for a key held in a variable, and get no warning.
+
+    A failure means ``in`` counts only with a key written in the source.
+    """
+
+    @track_kwargs
+    def plot(name: str, **kwargs: object) -> bool:
+        return name in kwargs
+
+    assert plot("color", color="red")
+
+
 def test_reading_all_of_kwargs_reads_every_key() -> None:
     """Loop over ``kwargs.items()``, and get no warning.
 
-    The loop reads every key but names none, so the scan cannot see them
-    yet. A strict pass means it now can, and the mark must go.
+    The loop reads every key and names none. A failure means correct code
+    is reported.
     """
 
     @track_kwargs
@@ -146,6 +203,109 @@ def test_reading_all_of_kwargs_reads_every_key() -> None:
         return [f"{key}={value}" for key, value in kwargs.items()]
 
     assert plot(color="red") == ["color=red"]
+
+
+def test_a_loop_reads_every_key() -> None:
+    """Loop over ``kwargs`` itself, and get no warning.
+
+    A failure means only a loop that calls ``items``, ``keys`` or
+    ``values`` is seen.
+    """
+
+    @track_kwargs
+    def plot(**kwargs: object) -> str:
+        names: str = ""
+        key: str
+        for key in kwargs:
+            names += key
+        return names
+
+    assert plot(color="red", marker="o") == "colormarker"
+
+
+def test_a_comprehension_reads_every_key() -> None:
+    """Loop over ``kwargs`` in a comprehension, and get no warning.
+
+    A failure means only a ``for`` statement is seen as a loop.
+    """
+
+    @track_kwargs
+    def plot(**kwargs: object) -> list[str]:
+        return [key.upper() for key in kwargs]
+
+    assert plot(color="red") == ["COLOR"]
+
+
+def test_only_the_keys_given_to_that_call_are_read() -> None:
+    """Give one key to a function that reads any, and a typo to its caller.
+
+    The typo never reaches ``pick``, which cannot have read it. A failure
+    means one function that reads any key silences the whole chain.
+    """
+
+    @track_kwargs
+    def pick(name: str, **kwargs: object) -> object:
+        return kwargs[name]
+
+    @track_kwargs
+    def plot(**kwargs: object) -> object:
+        return pick("color", color=kwargs["color"])
+
+    with pytest.warns(UnusedKwargWarning, match="colour") as record:
+        assert plot(color="red", colour="blue") == "red"
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'colour'}} in function plot of {__name__}"
+    )
+
+
+def test_a_written_key_is_read() -> None:
+    """Replace the value of a key, and get no warning.
+
+    A function that writes a key knows its name, so it is no typo. A
+    failure means only reading the value counts.
+    """
+
+    @track_kwargs
+    def plot(**kwargs: object) -> object:
+        kwargs["color"] = "red"
+        return kwargs
+
+    assert plot(color="blue") == {"color": "red"}
+
+
+def test_a_deleted_key_is_not_read() -> None:
+    """Delete a key that nothing reads, and report it.
+
+    Its value is thrown away. A failure means ``del`` counts as reading the
+    key, and nobody is told.
+    """
+
+    @track_kwargs
+    def plot(**kwargs: object) -> object:
+        del kwargs["color"]
+        return kwargs
+
+    with pytest.warns(UnusedKwargWarning, match="color") as record:
+        assert plot(color="red") == {}
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'color'}} in function plot of {__name__}"
+    )
+
+
+def test_a_key_tested_and_deleted_is_read() -> None:
+    """Test for a key, delete it, and get no warning.
+
+    The test is a use of the key. A failure means ``del`` hides the other
+    places where the function reads it.
+    """
+
+    @track_kwargs
+    def plot(**kwargs: object) -> bool:
+        found: bool = "color" in kwargs
+        del kwargs["color"]
+        return found
+
+    assert plot(color="red")
 
 
 def test_another_objects_kwargs_are_not_read() -> None:
@@ -371,6 +531,28 @@ def test_a_method_is_read_at_its_indentation() -> None:
         assert plotter.plot(color="red", colour="blue") == (plotter, "red")
 
 
+def test_a_line_at_the_margin_is_read() -> None:
+    """Track a method with a string that has a line at the margin.
+
+    The line has less indentation than the method. A failure means such a
+    method raises ``IndentationError`` when it is decorated.
+    """
+
+    class Plotter:
+        @track_kwargs
+        def plot(self, **kwargs: object) -> tuple[object, str]:
+            return (
+                self,
+                f"""
+{kwargs["color"]}
+""",
+            )
+
+    plotter: Plotter = Plotter()
+    with pytest.warns(UnusedKwargWarning, match="colour"):
+        assert plotter.plot(color="red", colour="blue") == (plotter, "\nred\n")
+
+
 def test_the_warning_names_the_users_line() -> None:
     """Warn, and find this file and the line of the call named.
 
@@ -465,6 +647,23 @@ def test_a_switch_that_is_not_given_reads_nothing() -> None:
         assert plot(frame="on") is None
     with pytest.warns(UnusedKwargWarning, match="size"):
         assert plot(size=2) is None
+
+
+def test_a_switched_function_can_read_every_key() -> None:
+    """Switch on a function that loops over its keywords, with no warning.
+
+    A failure means the loop of ``legend`` is ignored, and its keys are
+    reported as unused.
+    """
+
+    def legend(**kwargs: object) -> list[str]:
+        return [f"{key}={value}" for key, value in kwargs.items()]
+
+    @track_kwargs(switch_keys={"legpos": legend})
+    def plot(**kwargs: object) -> object:
+        return kwargs["legpos"]
+
+    assert plot(legpos="top", frame="on") == "top"
 
 
 def test_a_switch_works_inside_a_chain() -> None:

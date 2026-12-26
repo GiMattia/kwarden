@@ -26,8 +26,8 @@ UnusedKwargWarning: Unused kwargs: {'colour'} in function plot of __main__
 What counts as read
 -------------------
 
-A key whose name is written in the function in one of these ways, and the
-names of its parameters:
+The names of its parameters, and a key whose name is written in the function
+in one of these ways. ``**kwargs`` can have any other name:
 
 .. code-block:: python
 
@@ -37,6 +37,14 @@ names of its parameters:
    kwargs.setdefault("color", "black")
    "color" in kwargs
    "color" not in kwargs
+
+When the function may read any key, all of them count:
+
+.. code-block:: python
+
+   kwargs[name]              # also with get, pop, setdefault and in
+   kwargs.items()            # also with keys and values
+   for key in kwargs: ...
 
 Keys the function does not name
 -------------------------------
@@ -48,6 +56,16 @@ Give them in ``extra_keys``, for example when they go to another library:
 ...     return dict(**kwargs)
 >>> line(color="red", alpha=0.5)
 {'color': 'red', 'alpha': 0.5}
+
+Only the keys you give and those written in the function count then, so a
+typo is reported even with ``kwargs[name]``:
+
+>>> @track_kwargs(extra_keys={"color"})
+... def pick(name, **kwargs):
+...     return kwargs[name]
+>>> pick("color", color="red", colour="blue")
+UnusedKwargWarning: Unused kwargs: {'colour'} in function pick of __main__
+'red'
 
 Keys that depend on another one
 -------------------------------

@@ -16,12 +16,21 @@ Keys it does not see
 
 .. code-block:: python
 
-   kwargs[name]                # a key in a variable
-   kwargs.items()              # all the keys at once
    options = kwargs            # read under another name
-   def plot(**options): ...    # not called kwargs
+   def draw(ax, options): ...  # a dictionary not called kwargs
+   kwargs[name] += 1           # changed through a variable
 
 Name them in ``extra_keys``.
+
+A function inside another, with its own ``**``, needs the decorator too:
+
+.. code-block:: python
+
+   @track_kwargs
+   def plot(**options):
+       @track_kwargs
+       def inner(**option): ...
+       inner(**options)
 
 A keyword of ``switch_keys`` counts only when it is given by name:
 
@@ -40,8 +49,23 @@ UnusedKwargWarning: Unused kwargs: {'size'} in function plot of __main__
 Keys it sees too easily
 -----------------------
 
+A function that may read any key hides a typo, also from the functions that
+call it:
+
+>>> @track_kwargs
+... def pick(name, **kwargs):
+...     return kwargs[name]
+>>> @track_kwargs
+... def draw(**kwargs):
+...     return pick("color", **kwargs)
+>>> draw(color="red", colour="blue")
+'red'
+
+Name the keys of ``pick`` in its ``extra_keys``, and ``colour`` is reported.
+
 ``kwargs["color"] = "red"`` counts as reading ``color``, so a value that
-the user gave and the function replaced is not reported.
+the user gave and the function replaced is not reported. With
+``del kwargs["color"]`` alone, it is.
 
 Calls it does not follow
 ------------------------

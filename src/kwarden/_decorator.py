@@ -15,7 +15,7 @@ import inspect
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, ParamSpec, TypeVar, overload
 
-from ._scan import find_kwargs_keys
+from ._scan import ReadKeys, find_kwargs_keys
 from ._warning import UnusedKwargWarning, warn_unused
 
 if TYPE_CHECKING:
@@ -30,6 +30,50 @@ R = TypeVar("R")
 _kwargs_remaining: ContextVar[set[str] | None] = ContextVar(
     "_kwargs_remaining", default=None
 )
+
+
+def _find_switched_keys(
+    switch_keys: Mapping[str, Callable[..., object]] | None,
+) -> dict[str, ReadKeys]:
+    """Find the keys that each switch keyword makes count as read.
+
+    They are the keys that the function of the keyword reads, and the
+    names of its parameters. The function is scanned here, once, and never
+    called.
+
+    Parameters
+    ----------
+    switch_keys : Mapping[str, Callable[..., object]] | None
+        For each keyword, its function, as given to ``track_kwargs``.
+
+    Returns
+    -------
+    dict[str, ReadKeys]
+        For each keyword, the keys that count when it is given. Empty when
+        there are no switch keywords.
+
+    See Also
+    --------
+    track_kwargs : The decorator that receives the switch keywords.
+
+    Examples
+    --------
+    >>> def legend(size=1):
+    ...     return size
+    >>> _find_switched_keys({"legpos": legend})
+    {'legpos': ReadKeys(names=frozenset({'size'}), every=False)}
+    """
+    switched: dict[str, ReadKeys] = {}
+    if switch_keys is not None:
+        key: str
+        method: Callable[..., object]
+        names: frozenset[str]
+        every: bool
+        for key, method in switch_keys.items():
+            names, every = find_kwargs_keys(method)
+            names |= frozenset(inspect.signature(method).parameters)
+            switched[key] = ReadKeys(names, every)
+    return switched
 
 
 # Two tools clash on the overloads: numpydoc wants a docstring on each
@@ -63,10 +107,11 @@ def track_kwargs(
 
     The keys the function reads are found once, from its source, when it
     is decorated; a key that names a parameter never reaches ``**kwargs``,
-    so the parameter names count as read too. When the first decorated
-    call of a chain returns, the keys it was given that no call of the
-    chain read are reported with an ``UnusedKwargWarning``, at the line
-    that made the call.
+    so the parameter names count as read too. A function that loops over
+    all of its keywords, or reads one through a variable, reads every key
+    it is given. When the first decorated call of a chain returns, the keys
+    it was given that no call of the chain read are reported with an
+    ``UnusedKwargWarning``, at the line that made the call.
 
     It is written bare, as ``@track_kwargs``, or called with options, as
     ``@track_kwargs(extra_keys={"color"})``.
@@ -79,6 +124,7 @@ def track_kwargs(
     extra_keys : AbstractSet[str] | None, default=None
         Keys that always count as read, for those the source does not
         name: read through a variable, or passed on to another library.
+        When given, no other key counts as read by a loop or a variable.
     switch_keys : Mapping[str, Callable[..., object]] | None, default=None
         For each keyword, a function whose keys count as read when that
         keyword is given, even if the function is never called: the keys
@@ -114,7 +160,8 @@ def track_kwargs(
     >>> print(caught[0].message)
     Unused kwargs: {'colour'} in function plot of kwarden._decorator
 
-    A key read through a variable is named in ``extra_keys``:
+    With the key named in ``extra_keys``, a typo is still reported when the
+    function reads through a variable:
 
     >>> @track_kwargs(extra_keys={"color"})
     ... def pick(name, **kwargs):
@@ -146,15 +193,7 @@ def track_kwargs(
     >>> print(caught[0].category.__name__)
     MylibWarning
     """
-    # The keys that each switch keyword makes count as read
-    switched: dict[str, frozenset[str]] = {}
-    if switch_keys is not None:
-        key: str
-        method: Callable[..., object]
-        for key, method in switch_keys.items():
-            switched[key] = find_kwargs_keys(method) | frozenset(
-                inspect.signature(method).parameters
-            )
+    switched: dict[str, ReadKeys] = _find_switched_keys(switch_keys)
 
     def decorator(func: Callable[P, R]) -> Callable[P, R]:
         """Wrap one function with the options given to ``track_kwargs``.
@@ -185,9 +224,13 @@ def track_kwargs(
         >>> pick("color", color="red")
         'red'
         """
-        used_keys: frozenset[str] = find_kwargs_keys(func)
+        used_keys: frozenset[str]
+        reads_every: bool
+        used_keys, reads_every = find_kwargs_keys(func)
         if extra_keys is not None:
             used_keys = frozenset(used_keys | extra_keys)
+            # The author named the keys, so the others are not read
+            reads_every = False
         param_keys: frozenset[str] = frozenset(
             inspect.signature(func).parameters
         )
@@ -227,11 +270,15 @@ def track_kwargs(
             'red'
             """
             read_keys: frozenset[str] = used_keys | param_keys
+            every: bool = reads_every
             key: str
-            keys: frozenset[str]
+            keys: ReadKeys
             for key, keys in switched.items():
                 if key in kwargs:
-                    read_keys |= keys
+                    read_keys |= keys.names
+                    every = every or keys.every
+            if every:
+                read_keys = read_keys.union(kwargs)
             current: set[str] | None = _kwargs_remaining.get()
             if current is not None:
                 current -= read_keys
