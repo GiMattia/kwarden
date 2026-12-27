@@ -5,6 +5,7 @@
 - The `**` parameter can have any name, such as `**options`
 - No more false warnings with `kwargs[name]`, `kwargs.items()` and loops
 - `del kwargs["color"]` no longer counts as reading `color`
+- `tracked_keys(func)` shows the keys a function reads
 - Fixed an `IndentationError` when decorating some methods
 
 ## 0.2.0 (2026-12-23)

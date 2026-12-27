@@ -67,6 +67,16 @@ typo is reported even with ``kwargs[name]``:
 UnusedKwargWarning: Unused kwargs: {'colour'} in function pick of __main__
 'red'
 
+See the keys of a function
+--------------------------
+
+>>> from kwarden import tracked_keys
+>>> tracked_keys(pick)
+ReadKeys(names=frozenset({'color'}), every=False)
+
+With ``every=True`` the function may read any key, so no typo is reported:
+give its keys in ``extra_keys``.
+
 Keys that depend on another one
 -------------------------------
 

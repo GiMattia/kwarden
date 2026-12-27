@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, NoReturn
 
 import pytest
 
-from kwarden import UnusedKwargWarning, track_kwargs
+from kwarden import ReadKeys, UnusedKwargWarning, track_kwargs, tracked_keys
 
 from . import fakelib
 
@@ -479,18 +479,31 @@ def test_a_call_that_raises_reports_nothing() -> None:
 
 
 def test_the_tracked_keys_are_the_keys_read() -> None:
-    """Read ``__tracked_keys__`` and find the scanned keys only.
+    """Ask for the tracked keys, and find the scanned ones only.
 
     Parameter names are left out: they never reach ``kwargs``. A failure
-    means the attribute no longer shows what the scan found.
+    means ``tracked_keys`` no longer shows what the scan found.
     """
 
     @track_kwargs
     def plot(color: str, **kwargs: object) -> object:
         return color, kwargs["marker"]
 
-    keys: object = vars(plot)["__tracked_keys__"]
-    assert keys == frozenset({"marker"})
+    assert tracked_keys(plot) == ReadKeys(frozenset({"marker"}), every=False)
+
+
+def test_a_function_that_is_not_tracked_is_read_too() -> None:
+    """Ask for the keys of a function without the decorator.
+
+    It reads one key by name, and then all of them. A failure means a
+    library has to decorate a function to see its keys, or one of the two
+    ways of reading is not shown.
+    """
+
+    def plot(**kwargs: object) -> object:
+        return kwargs["color"], list(kwargs.values())
+
+    assert tracked_keys(plot) == ReadKeys(frozenset({"color"}), every=True)
 
 
 def test_the_keys_are_cached_and_never_written_into() -> None:
@@ -508,8 +521,8 @@ def test_the_keys_are_cached_and_never_written_into() -> None:
     second: Callable[..., object] = track_kwargs(plot)
     with pytest.warns(UnusedKwargWarning, match="colour"):
         assert first(color="red", colour="blue") == "red"
-    first_keys: object = vars(first)["__tracked_keys__"]
-    second_keys: object = vars(second)["__tracked_keys__"]
+    first_keys: frozenset[str] = tracked_keys(first).names
+    second_keys: frozenset[str] = tracked_keys(second).names
     assert second_keys is first_keys
     assert first_keys == frozenset({"color"})
 
@@ -718,9 +731,9 @@ def test_a_switched_function_is_never_called() -> None:
 def test_the_tracked_keys_include_the_extra_keys() -> None:
     """Track one function with ``extra_keys``, then without.
 
-    The first ``__tracked_keys__`` holds the scanned key and the extra one,
-    the second the scanned key alone. A failure means the attribute hides a
-    key that counts as read, or the extra key was written into the cache.
+    The first has the scanned key and the extra one, the second the scanned
+    key alone. A failure means ``tracked_keys`` hides a key that counts as
+    read, or the extra key was written into the cache.
     """
 
     def plot(**kwargs: object) -> object:
@@ -728,10 +741,43 @@ def test_the_tracked_keys_include_the_extra_keys() -> None:
 
     extended: Callable[..., object] = track_kwargs(extra_keys={"color"})(plot)
     bare: Callable[..., object] = track_kwargs(plot)
-    extended_keys: object = vars(extended)["__tracked_keys__"]
-    bare_keys: object = vars(bare)["__tracked_keys__"]
-    assert extended_keys == frozenset({"marker", "color"})
-    assert bare_keys == frozenset({"marker"})
+    assert tracked_keys(extended).names == frozenset({"marker", "color"})
+    assert tracked_keys(bare).names == frozenset({"marker"})
+
+
+def test_the_extra_keys_of_a_method_are_found() -> None:
+    """Ask for the keys of a method, from an object of its class.
+
+    A failure means its ``extra_keys`` are lost, and the method seems to
+    read any key.
+    """
+
+    class Plotter:
+        @track_kwargs(extra_keys={"color"})
+        def plot(self, name: str, **kwargs: object) -> tuple[object, object]:
+            return self, kwargs[name]
+
+    assert tracked_keys(Plotter().plot) == ReadKeys(
+        frozenset({"color"}), every=False
+    )
+
+
+def test_a_function_tracked_twice_keeps_its_keys() -> None:
+    """Track a function again, bare and with other ``extra_keys``.
+
+    The extra keys of both count, and a typo is still reported. A failure
+    means the second ``track_kwargs`` forgets the keys of the first.
+    """
+
+    @track_kwargs(extra_keys={"color"})
+    def plot(name: str, **kwargs: object) -> object:
+        return kwargs[name]
+
+    again: Callable[..., object] = track_kwargs(plot)
+    extended: Callable[..., object] = track_kwargs(extra_keys={"size"})(plot)
+    assert tracked_keys(extended).names == frozenset({"color", "size"})
+    with pytest.warns(UnusedKwargWarning, match="colour"):
+        assert again("color", color="red", colour="blue") == "red"
 
 
 def test_a_string_as_extra_keys_is_refused() -> None:

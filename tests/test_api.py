@@ -12,7 +12,12 @@ def test_the_public_names_are_the_tested_ones() -> None:
     A failure means a name was added, and needs its tests before it goes in
     this list, or one was removed that users may rely on.
     """
-    assert kwarden.__all__ == ["UnusedKwargWarning", "track_kwargs"]
+    assert kwarden.__all__ == [
+        "ReadKeys",
+        "UnusedKwargWarning",
+        "track_kwargs",
+        "tracked_keys",
+    ]
 
 
 def test_no_other_name_looks_public() -> None:

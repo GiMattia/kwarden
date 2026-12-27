@@ -17,7 +17,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-class ReadKeys(NamedTuple):
+# Two checks of numpydoc clash here: the documentation build wants the
+# fields under Parameters (PR01), its lint wants none without an __init__
+class ReadKeys(NamedTuple):  # numpydoc ignore=PR01
     """What a function reads from its keywords.
 
     A function that loops over all of its keywords, or that reads
@@ -27,13 +29,13 @@ class ReadKeys(NamedTuple):
     Attributes
     ----------
     names : frozenset[str]
-        The keys read by a literal name.
+        The keys read by a literal name, or named in ``extra_keys``.
     every : bool
         Whether the function may read any key it is given.
 
     See Also
     --------
-    find_kwargs_keys : The scan that finds them.
+    tracked_keys : The function that gives them.
 
     Examples
     --------

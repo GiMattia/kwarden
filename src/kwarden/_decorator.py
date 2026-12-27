@@ -32,6 +32,39 @@ _kwargs_remaining: ContextVar[set[str] | None] = ContextVar(
 )
 
 
+def tracked_keys(func: Callable[..., object]) -> ReadKeys:
+    """Give the keys that count as read when a function is called.
+
+    For a function under ``track_kwargs`` they include its ``extra_keys``.
+    One that is not decorated is read in the same way. The names of the
+    parameters are left out, since they never reach ``**kwargs``, and so
+    are the keys of ``switch_keys``, which depend on the call.
+
+    Parameters
+    ----------
+    func : Callable[..., object]
+        The function to read. Its source must be available.
+
+    Returns
+    -------
+    ReadKeys
+        The names of the keys, and whether the function may read any key.
+
+    See Also
+    --------
+    track_kwargs : The decorator that warns about the other keys.
+
+    Examples
+    --------
+    >>> def plot(**kwargs):
+    ...     return kwargs["color"]
+    >>> tracked_keys(plot)
+    ReadKeys(names=frozenset({'color'}), every=False)
+    """
+    keys: object = getattr(func, "_kwarden_keys", None)
+    return keys if isinstance(keys, ReadKeys) else find_kwargs_keys(func)
+
+
 def _find_switched_keys(
     switch_keys: Mapping[str, Callable[..., object]] | None,
 ) -> dict[str, ReadKeys]:
@@ -226,7 +259,8 @@ def track_kwargs(
         """
         used_keys: frozenset[str]
         reads_every: bool
-        used_keys, reads_every = find_kwargs_keys(func)
+        # A function tracked already keeps the keys it has
+        used_keys, reads_every = tracked_keys(func)
         if extra_keys is not None:
             used_keys = frozenset(used_keys | extra_keys)
             # The author named the keys, so the others are not read
@@ -294,7 +328,7 @@ def track_kwargs(
                 warn_unused(current, func, category, package)
             return result
 
-        wrapper.__dict__["__tracked_keys__"] = used_keys
+        wrapper.__dict__["_kwarden_keys"] = ReadKeys(used_keys, reads_every)
         return wrapper
 
     return decorator if func is None else decorator(func)
