@@ -8,9 +8,11 @@ through the public names only.
 
 from __future__ import annotations
 
+import functools
 import linecache
+import math
 import pydoc
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, NoReturn, Protocol
 
 import pytest
 
@@ -20,6 +22,16 @@ from . import fakelib
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+
+# A lambda has no annotations, so its type comes from the variable that
+# holds it, or from _typed where there is no variable
+class _Reader(Protocol):
+    def __call__(self, **kwargs: object) -> object: ...
+
+
+def _typed(func: _Reader) -> _Reader:
+    return func
 
 
 def test_only_the_unread_key_is_reported() -> None:
@@ -566,6 +578,175 @@ def test_a_line_at_the_margin_is_read() -> None:
         assert plotter.plot(color="red", colour="blue") == (plotter, "\nred\n")
 
 
+def test_a_function_without_a_source_reads_every_key() -> None:
+    """Track a function whose file is gone, bare and with ``extra_keys``.
+
+    The keys it reads are not known, so none is reported. A failure means
+    a library shipped without its source crashes, or a key it reads is
+    reported as unused.
+    """
+
+    def plot(**kwargs: object) -> object:
+        return kwargs["color"]
+
+    plot.__code__ = plot.__code__.replace(co_filename="gone.py")
+    bare: Callable[..., object] = track_kwargs(plot)
+    extended: Callable[..., object] = track_kwargs(extra_keys={"size"})(plot)
+    assert bare(color="red") == "red"
+    assert extended(color="red") == "red"
+
+
+def test_a_lambda_in_a_dictionary_is_tracked() -> None:
+    """Track a lambda written as the value of a dictionary.
+
+    Its line does not parse alone, so its keys are not known. A failure
+    means the dictionary raises ``SyntaxError`` when it is created.
+    """
+    tools: dict[str, _Reader] = {
+        "line": track_kwargs(lambda **kwargs: kwargs["color"]),
+    }
+    assert tools["line"](color="red") == "red"
+
+
+def test_two_lambdas_on_a_line_are_not_mixed() -> None:
+    """Track two lambdas on one line, and call the second.
+
+    Python gives the whole line as the source of each. A failure means the
+    second is given the keys of the first, and its own is reported.
+    """
+    pair: list[_Reader]
+    pair = [track_kwargs(lambda **a: a["x"]), track_kwargs(lambda **b: b["y"])]
+    assert pair[1](y=1) == 1
+
+
+def test_a_lambda_beside_a_function_is_not_mixed_with_it() -> None:
+    """Write the function of a switch keyword as a lambda, on its line.
+
+    The source of the lambda goes on to the end of ``plot``. A failure
+    means the keys of ``plot`` are taken for its own, and ``frame`` is
+    reported.
+    """
+
+    @track_kwargs(switch_keys={"legpos": _typed(lambda **kw: kw["frame"])})
+    def plot(**kwargs: object) -> object:
+        return kwargs["legpos"]
+
+    assert plot(legpos="top", frame="on") == "top"
+
+
+def test_what_is_not_a_plain_function_still_works() -> None:
+    """Track a partial, an object with ``__call__`` and a C function.
+
+    None of them has a source, so no key is reported. A failure means one
+    of them raises ``TypeError`` when it is decorated.
+    """
+
+    def plot(size: int = 1, **kwargs: object) -> object:
+        return size, kwargs["color"]
+
+    class Plotter:
+        def __call__(self, **kwargs: object) -> object:
+            return self, kwargs["color"]
+
+    plotter: Plotter = Plotter()
+    big: Callable[..., object] = functools.partial(plot, size=2)
+    assert track_kwargs(big)(color="red") == (2, "red")
+    assert track_kwargs(plotter)(color="red") == (plotter, "red")
+    assert track_kwargs(math.isclose)(1, 2, rel_tol=1)
+
+
+def test_a_class_is_given_back() -> None:
+    """Track a class, and get the class itself.
+
+    A failure means it becomes a function, so ``isinstance`` and its
+    subclasses raise ``TypeError``.
+    """
+
+    class Line:
+        pass
+
+    assert track_kwargs(Line) is Line
+
+
+def test_static_and_class_methods_are_given_back() -> None:
+    """Write the decorator above ``@staticmethod`` and ``@classmethod``.
+
+    A failure means one of them raises ``TypeError`` when it is called from
+    an object of the class.
+    """
+
+    class Line:
+        @track_kwargs
+        @staticmethod
+        def draw(**kwargs: object) -> object:
+            return kwargs["color"]
+
+        @track_kwargs
+        @classmethod
+        def scale(cls, **kwargs: object) -> object:
+            return cls, kwargs["size"]
+
+    assert Line().draw(color="red") == "red"
+    assert Line().scale(size=2) == (Line, 2)
+
+
+def test_a_type_that_does_not_exist_is_not_looked_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Track a function whose annotations raise ``NameError``.
+
+    Since Python 3.14 a type imported only for the type checkers does this
+    when it is looked up. A failure means kwarden asks for the types, and
+    the function cannot be decorated.
+    """
+
+    def plot(**kwargs: object) -> object:
+        return kwargs["color"]
+
+    def fail(_: int) -> NoReturn:
+        raise NameError
+
+    monkeypatch.setattr(plot, "__annotate__", fail, raising=False)
+    assert track_kwargs(plot)(color="red") == "red"
+
+
+def test_a_forgotten_unpacking_is_reported() -> None:
+    """Give ``kwargs=`` instead of ``**``, and get a warning.
+
+    Python puts a key called ``kwargs`` in the keywords, and nothing reads
+    it. A failure means it is taken for a parameter.
+    """
+
+    @track_kwargs
+    def plot(**kwargs: object) -> object:
+        return kwargs.get("color")
+
+    with pytest.warns(UnusedKwargWarning) as record:
+        assert plot(kwargs={"color": "red"}) is None
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'kwargs'}} in function plot of {__name__}"
+    )
+
+
+def test_a_positional_only_name_is_reported() -> None:
+    """Give by name a parameter that can only be given by position.
+
+    Python puts it in ``kwargs``, where nothing reads it, while ``size`` is
+    a real parameter. A failure means ``data`` is taken for one, or
+    ``size`` is not.
+    """
+
+    @track_kwargs
+    def plot(data: int, /, *, size: int, **kwargs: object) -> object:
+        return data, size, kwargs
+
+    with pytest.warns(UnusedKwargWarning) as record:
+        assert plot(1, size=3, data=2) == (1, 3, {"data": 2})
+    assert str(record[0].message) == (
+        f"Unused kwargs: {{'data'}} in function plot of {__name__}"
+    )
+
+
 def test_the_warning_names_the_users_line() -> None:
     """Warn, and find this file and the line of the call named.
 
@@ -677,6 +858,31 @@ def test_a_switched_function_can_read_every_key() -> None:
         return kwargs["legpos"]
 
     assert plot(legpos="top", frame="on") == "top"
+
+
+def test_a_class_can_be_switched_on() -> None:
+    """Give a class as the function of a switch keyword.
+
+    The key that ``__init__`` reads and the name of its parameter count as
+    read. A class without ``__init__`` takes no keywords, so they are
+    reported. A failure means one of the two classes is not read.
+    """
+
+    class Legend:
+        def __init__(self, size: int = 1, **kwargs: object) -> None:
+            super().__init__()
+            self.look: object = size, kwargs["frame"]
+
+    class Grid:
+        pass
+
+    @track_kwargs(switch_keys={"legpos": Legend, "grid": Grid})
+    def plot(**kwargs: object) -> object:
+        return kwargs.get("legpos"), kwargs.get("grid")
+
+    assert plot(legpos="top", size=2, frame="on") == ("top", None)
+    with pytest.warns(UnusedKwargWarning, match="size"):
+        assert plot(grid="on", size=2) == (None, "on")
 
 
 def test_a_switch_works_inside_a_chain() -> None:
@@ -889,3 +1095,15 @@ def test_one_decorator_tracks_many_functions() -> None:
     assert str(record[0].message) == (
         f"Unused kwargs: {{'color'}} in function scatter of {__name__}"
     )
+
+
+# Keep it last: only at the end of the file does the string never close
+def test_a_lambda_after_a_long_string_is_tracked() -> None:
+    """Track a lambda on the line where a string of two lines ends.
+
+    Its source starts at that line, where the end of the string looks like
+    the start of another. A failure means it raises ``TokenError``.
+    """
+    text: str = """
+""".join(["a", str(track_kwargs(_typed(lambda **kw: kw["x"]))(x="b"))])
+    assert text == "a\nb"

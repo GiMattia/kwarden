@@ -13,6 +13,8 @@ from __future__ import annotations
 import functools
 import inspect
 from contextvars import ContextVar
+from tokenize import TokenError
+from types import CodeType
 from typing import TYPE_CHECKING, ParamSpec, TypeVar, overload
 
 from ._scan import ReadKeys, find_kwargs_keys
@@ -65,14 +67,109 @@ def tracked_keys(func: Callable[..., object]) -> ReadKeys:
     return keys if isinstance(keys, ReadKeys) else find_kwargs_keys(func)
 
 
+def _find_counted_keys(
+    func: Callable[..., object], extra_keys: AbstractSet[str] | None = None
+) -> ReadKeys:
+    """Find the keys that count as read, also when there is no source.
+
+    Python cannot always give the source of a function: it may come from
+    ``exec``, or be a lambda inside a dictionary, whose line does not parse
+    alone. A ``functools.partial``, or a function written in C, has none at
+    all. They work all the same, so they are not refused, and they count as
+    reading every key.
+
+    Parameters
+    ----------
+    func : Callable[..., object]
+        The function to read. When it is tracked already, it keeps the keys
+        it has.
+    extra_keys : AbstractSet[str] | None, default=None
+        The keys to add, as given to ``track_kwargs``. Without a source
+        they change nothing, since the other keys are not known.
+
+    Returns
+    -------
+    ReadKeys
+        The names of the keys, and whether the function may read any key.
+
+    See Also
+    --------
+    tracked_keys : The same keys, for a function whose source is available.
+
+    Examples
+    --------
+    >>> def pick(name, **kwargs):
+    ...     return kwargs[name]
+    >>> _find_counted_keys(pick)
+    ReadKeys(names=frozenset(), every=True)
+    >>> _find_counted_keys(pick, extra_keys={"color"})
+    ReadKeys(names=frozenset({'color'}), every=False)
+    """
+    keys: ReadKeys
+    try:
+        keys = tracked_keys(func)
+    except (OSError, SyntaxError, TokenError, TypeError):
+        # Its source cannot be read, so it may read any key
+        return ReadKeys(frozenset(), every=True)
+    if extra_keys is None:
+        return keys
+    # The author named the keys, so the others are not read
+    return ReadKeys(frozenset(keys.names | extra_keys), every=False)
+
+
+def _find_parameter_names(func: Callable[..., object]) -> frozenset[str]:
+    """Find the parameters of a function that can be given by name.
+
+    They come from the compiled function, which holds the names without
+    their types: a type imported only for the type checkers does not exist
+    when the code runs, and looking it up would fail. The parameters with
+    ``*`` and ``**`` are left out, and so are those given only by position,
+    since a keyword with their name goes to ``**kwargs``.
+
+    Parameters
+    ----------
+    func : Callable[..., object]
+        The function to read. For a class, its ``__init__`` is read.
+
+    Returns
+    -------
+    frozenset[str]
+        The names of the parameters. Empty when the function is not written
+        in Python.
+
+    See Also
+    --------
+    _find_counted_keys : The keys read from ``**kwargs``.
+
+    Examples
+    --------
+    >>> def plot(data, /, size=1, **kwargs):
+    ...     color = kwargs["color"]
+    ...     return data, size, color
+    >>> _find_parameter_names(plot)
+    frozenset({'size'})
+    """
+    plain: object = inspect.unwrap(func)
+    # A class is called through its __init__
+    called: object = (
+        getattr(plain, "__init__", None) if isinstance(plain, type) else plain
+    )
+    code: object = getattr(called, "__code__", None)
+    if not isinstance(code, CodeType):
+        return frozenset()
+    # The parameters come first in co_varnames, before the local variables
+    last: int = code.co_argcount + code.co_kwonlyargcount
+    return frozenset(code.co_varnames[code.co_posonlyargcount : last])
+
+
 def _find_switched_keys(
     switch_keys: Mapping[str, Callable[..., object]] | None,
 ) -> dict[str, ReadKeys]:
     """Find the keys that each switch keyword makes count as read.
 
-    They are the keys that the function of the keyword reads, and the
-    names of its parameters. The function is scanned here, once, and never
-    called.
+    They are the keys that the function of the keyword reads, with its
+    ``extra_keys`` when it is tracked, and the names of its parameters. The
+    function is scanned here, once, and never called.
 
     Parameters
     ----------
@@ -103,8 +200,8 @@ def _find_switched_keys(
         names: frozenset[str]
         every: bool
         for key, method in switch_keys.items():
-            names, every = find_kwargs_keys(method)
-            names |= frozenset(inspect.signature(method).parameters)
+            names, every = _find_counted_keys(method)
+            names |= _find_parameter_names(method)
             switched[key] = ReadKeys(names, every)
     return switched
 
@@ -152,8 +249,10 @@ def track_kwargs(
     Parameters
     ----------
     func : Callable[P, R] | None, default=None
-        The function to track. Its source must be available. None when the
-        decorator is called with options.
+        The function to track. When its source cannot be read, it counts as
+        reading every key. A class, a ``staticmethod`` or a ``classmethod``
+        is given back as it is: the decorator goes on ``__init__``, or under
+        ``@staticmethod``. None when the decorator is called with options.
     extra_keys : AbstractSet[str] | None, default=None
         Keys that always count as read, for those the source does not
         name: read through a variable, or passed on to another library.
@@ -161,7 +260,7 @@ def track_kwargs(
     switch_keys : Mapping[str, Callable[..., object]] | None, default=None
         For each keyword, a function whose keys count as read when that
         keyword is given, even if the function is never called: the keys
-        it reads and the names of its parameters.
+        it reads, its ``extra_keys`` and the names of its parameters.
     category : type[UnusedKwargWarning], default=UnusedKwargWarning
         The class of the warning. A library gives its own subclass, so its
         users can filter that one alone.
@@ -242,7 +341,8 @@ def track_kwargs(
         Returns
         -------
         Callable[P, R]
-            The function wrapped, with the same signature.
+            The function wrapped, with the same signature. A class, a
+            ``staticmethod`` or a ``classmethod`` comes back as it is.
 
         See Also
         --------
@@ -257,17 +357,14 @@ def track_kwargs(
         >>> pick("color", color="red")
         'red'
         """
+        plain: object = func
+        # Wrapped in a function, these would no longer work as they are
+        if isinstance(plain, (type, staticmethod, classmethod)):
+            return func
         used_keys: frozenset[str]
         reads_every: bool
-        # A function tracked already keeps the keys it has
-        used_keys, reads_every = tracked_keys(func)
-        if extra_keys is not None:
-            used_keys = frozenset(used_keys | extra_keys)
-            # The author named the keys, so the others are not read
-            reads_every = False
-        param_keys: frozenset[str] = frozenset(
-            inspect.signature(func).parameters
-        )
+        used_keys, reads_every = _find_counted_keys(func, extra_keys)
+        param_keys: frozenset[str] = _find_parameter_names(func)
 
         @functools.wraps(func)
         def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:

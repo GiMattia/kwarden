@@ -6,6 +6,9 @@
 - No more false warnings with `kwargs[name]`, `kwargs.items()` and loops
 - `del kwargs["color"]` no longer counts as reading `color`
 - `tracked_keys(func)` shows the keys a function reads
+- No more crashes with lambdas, `functools.partial`, classes and functions
+  without a source
+- `plot(kwargs=options)`, with the `**` forgotten, is reported
 - Fixed an `IndentationError` when decorating some methods
 
 ## 0.2.0 (2026-12-23)

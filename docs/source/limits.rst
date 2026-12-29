@@ -77,5 +77,19 @@ they call start a chain of their own and report the keys of the others.
 Functions without a source
 --------------------------
 
-Decorating a function raises ``OSError`` when Python cannot find its source:
-one typed at the prompt of Python 3.11 or 3.12, or made with ``exec``.
+Python cannot give the source of every function: one typed at the prompt of
+Python 3.11 or 3.12, made with ``exec`` or written in C, a
+``functools.partial``, or some lambdas, as one beside another. They count as
+reading every key, so a typo is not reported.
+
+Decorators in the wrong place
+-----------------------------
+
+Above a class, ``@staticmethod`` or ``@classmethod``, ``@track_kwargs`` does
+nothing. It goes on ``__init__``, or below:
+
+.. code-block:: python
+
+   @staticmethod
+   @track_kwargs
+   def draw(**kwargs): ...

@@ -255,6 +255,12 @@ def find_kwargs_keys(func: Callable[..., object]) -> ReadKeys:
         The keys the function reads by a literal name, and whether it reads
         every key.
 
+    Raises
+    ------
+    OSError
+        If the function is a lambda on the same line as another function,
+        since the source does not tell which of them it is.
+
     See Also
     --------
     _find_kwargs_keys_from_source : The cached scan of the source text.
@@ -267,6 +273,11 @@ def find_kwargs_keys(func: Callable[..., object]) -> ReadKeys:
     ReadKeys(names=frozenset({'color'}), every=False)
     """
     source: str = inspect.getsource(func)
+    name: object = getattr(func, "__name__", None)
+    # Python gives the whole line of a lambda, not the lambda alone
+    if name == "<lambda>" and (source.count("lambda") > 1 or "def " in source):
+        message: str = "the lambda shares its line with another function"
+        raise OSError(message)
     # A method arrives indented inside its class, which does not parse alone
     if source[0].isspace():
         source = f"if True:\n{source}"
